@@ -312,6 +312,20 @@ function Waypoint:Clear()
     if worldPin then worldPin:Hide() end
 end
 
+-- Ends any route this addon started: our own arrow, and the route Shortest
+-- Path Forever is running for us if it took one. Returns true if something was
+-- actually running.
+function Waypoint:CancelAll()
+    local had = target ~= nil
+    self:Clear()
+    local spf = _G.ShortestPathForever
+    if type(spf) == "table" and type(spf.API) == "table" and type(spf.API.Cancel) == "function" then
+        local ok, cancelled = pcall(spf.API.Cancel, "XalsWarchest")
+        if ok and cancelled == true then had = true end
+    end
+    return had
+end
+
 function Waypoint:HasTarget()
     return target ~= nil
 end
