@@ -30,6 +30,8 @@ local function ShowHelp()
         "- per-category counts, to check what the game actually reports" .. RESET)
     print("  " .. WHITE .. "/xwc find <name>" .. RESET .. " " .. GREY ..
         "- look up a weapon by name" .. RESET)
+    print("  " .. WHITE .. "/xwc cancel" .. RESET .. " " .. GREY ..
+        "- end the vendor route (our arrow, or the Shortest Path Forever route)" .. RESET)
     print("  " .. WHITE .. "/xwc zone" .. RESET .. " " .. GREY ..
         "- check why the floating zone icon is or isn't showing" .. RESET)
     print("  " .. WHITE .. "/xwc options" .. RESET .. " " .. GREY ..
@@ -179,6 +181,13 @@ function ChatCommands:Handle(input)
 
     elseif cmd == "collection" then
         addonTable.CollectionWindow:Toggle()
+
+    elseif cmd == "cancel" then
+        if addonTable.Waypoint:CancelAll() then
+            Say("route cancelled.")
+        else
+            Say("no route of ours was running.")
+        end
 
     elseif cmd == "whatsnew" then
         addonTable.WhatsNew:Show()
