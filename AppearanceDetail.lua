@@ -25,6 +25,64 @@ local FOREVER = WOW_PROJECT_CAMELOT ~= nil and WOW_PROJECT_ID == WOW_PROJECT_CAM
 
 local frame
 
+-- The "Go to ..." links, in the order they sit under the source text. Each one
+-- is shown only when this look has a spot of that kind with a known position
+-- (WoW Forever data): vendors, the NPC who starts a quest, and the creatures
+-- that drop it.
+local NAV_KINDS = {
+    { key = "vendor", label = "Go to nearest vendor" },
+    { key = "quest",  label = "Go to quest giver" },
+    { key = "drop",   label = "Go to nearest creature" },
+}
+
+-- ── Quest status (the game's own quest calls, checked on Forever) ──────────
+local QUEST_YELLOW = { 1, 0.82, 0 }      -- in your quest log
+local QUEST_GREEN  = { 0.3, 0.88, 0.3 }  -- ready to turn in
+
+local function QuestDone(id)
+    if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then
+        local ok, r = pcall(C_QuestLog.IsQuestFlaggedCompleted, id)
+        if ok then return r and true or false end
+    end
+    if IsQuestFlaggedCompleted then
+        local ok, r = pcall(IsQuestFlaggedCompleted, id)
+        if ok then return r and true or false end
+    end
+    return false
+end
+
+local function QuestInLog(id)
+    if GetQuestLogIndexByID then
+        local i = GetQuestLogIndexByID(id)
+        return i ~= nil and i > 0
+    end
+    if C_QuestLog and C_QuestLog.GetLogIndexForQuestID then
+        local i = C_QuestLog.GetLogIndexForQuestID(id)
+        return i ~= nil and i > 0
+    end
+    return false
+end
+
+local function QuestReady(id)
+    if IsQuestComplete then return IsQuestComplete(id) and true or false end
+    if C_QuestLog and C_QuestLog.IsComplete then
+        local ok, r = pcall(C_QuestLog.IsComplete, id)
+        return ok and r and true or false
+    end
+    return false
+end
+
+-- The game's own tooltip for a quest (its link), the same as a quest link in chat.
+local function ShowQuestTip(btn)
+    local id = btn.questID
+    if not id then return end
+    GameTooltip:SetOwner(btn, "ANCHOR_RIGHT")
+    local link = GetQuestLink and GetQuestLink(id)
+    if type(link) ~= "string" or link == "" then link = "quest:" .. id end
+    GameTooltip:SetHyperlink(link)
+    GameTooltip:Show()
+end
+
 local function QualityColor(quality)
     local c = quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
     if c and c.hex then return c.hex end
@@ -97,15 +155,60 @@ local function BuildFrame()
     source:SetWordWrap(true)
     source:SetSpacing(3)
     f.sourceText = source
+    f.headingText = heading
 
-    -- "Go to nearest vendor" (WoW Forever vendors carry map positions). Only
-    -- shown when this look has a vendor with a known spot; Detail:Show re-anchors
-    -- the text below it either way.
-    local nav = Brand.MakeTextLink(f, "Go to nearest vendor", function()
-        Detail:GoToNearestVendor()
+    -- Quest rows: "Quest [Name]" with the name as a link (yellow in your log, green
+    -- ready to turn in), a small line about the chain, and where it starts. Up to
+    -- three; Detail:Show fills and places them above the other source lines.
+    f.questRows = {}
+    for i = 1, 3 do
+        local prefix = Brand.FS(f, "", Brand.BODY_FONT_PATH, 13, nil, Brand.BODY_COLOR[1], Brand.BODY_COLOR[2], Brand.BODY_COLOR[3])
+        local btn = CreateFrame("Button", nil, f)
+        btn:SetHeight(18)
+        local lbl = Brand.FS(btn, "", Brand.BODY_FONT_PATH, 13, nil, 1, 1, 1)
+        lbl:SetPoint("LEFT", btn, "LEFT", 0, 0)
+        btn.label = lbl
+        btn:SetScript("OnEnter", function(self)
+            lbl:SetTextColor(Brand.HOVER_COLOR[1], Brand.HOVER_COLOR[2], Brand.HOVER_COLOR[3], 1)
+            ShowQuestTip(self)
+        end)
+        btn:SetScript("OnLeave", function(self)
+            local c = self.color or Brand.BODY_COLOR
+            lbl:SetTextColor(c[1], c[2], c[3], 1)
+            GameTooltip:Hide()
+        end)
+        btn:SetScript("OnClick", ShowQuestTip)
+        local small = Brand.FS(f, "", Brand.BODY_FONT_PATH, 11, nil, Brand.DESC_COLOR[1], Brand.DESC_COLOR[2], Brand.DESC_COLOR[3])
+        small:SetJustifyH("LEFT")
+        local detail = Brand.FS(f, "", Brand.BODY_FONT_PATH, 13, nil, Brand.DESC_COLOR[1], Brand.DESC_COLOR[2], Brand.DESC_COLOR[3])
+        detail:SetPoint("RIGHT", f, "RIGHT", -Brand.SAFE_MARGIN - 4, 0)
+        detail:SetJustifyH("LEFT")
+        detail:SetWordWrap(true)
+        detail:SetSpacing(3)
+        prefix:Hide(); btn:Hide(); small:Hide(); detail:Hide()
+        f.questRows[i] = { prefix = prefix, btn = btn, small = small, detail = detail }
+    end
+
+    -- The "Go to ..." links (vendor, quest giver, creature). Each is shown only
+    -- when this look has a spot of that kind; Detail:Show places them and
+    -- re-anchors the text below.
+    f.navLinks = {}
+    for _, n in ipairs(NAV_KINDS) do
+        local key = n.key
+        local link = Brand.MakeTextLink(f, n.label, function()
+            Detail:GoToNearest(key)
+        end)
+        link.baseLabel = n.label
+        link:Hide()
+        f.navLinks[key] = link
+    end
+
+    -- Ends the route (ours, or the one Shortest Path Forever is running for us).
+    local cancel = Brand.MakeTextLink(f, "Cancel route", function()
+        Detail:CancelRoute()
     end)
-    nav:Hide()
-    f.navLink = nav
+    cancel:Hide()
+    f.cancelLink = cancel
 
     local blocked = Brand.FS(f, "", Brand.BODY_FONT_PATH, 12, nil, Brand.BAD_COLOR[1], Brand.BAD_COLOR[2], Brand.BAD_COLOR[3])
     blocked:SetPoint("TOPLEFT", source, "BOTTOMLEFT", 0, -10)
@@ -144,6 +247,95 @@ local function BuildFrame()
     f:Hide()
     frame = f
     return f
+end
+
+-- Fills and places the quest rows. Each shows only the quest you're on:
+--   Quest [Name]                     (name in brackets; yellow in your log, green ready to turn in)
+--      2 steps, ends with [Last]     (small, only for a chain of more than one quest)
+--      Starts from ... / zone / side
+-- A chain not started at all reads "Start of quest [First]". Returns the last
+-- row's detail text (what the next thing anchors under), or nil with no rows.
+local function PlaceQuestRows(f, questRows)
+    local prevDetail
+    for i = 1, #f.questRows do
+        local row, q = f.questRows[i], questRows[i]
+        if not q then
+            row.prefix:Hide(); row.btn:Hide(); row.small:Hide(); row.detail:Hide()
+        else
+            local steps = q.chain or { { id = q.questID, n = q.quest, l = q.level } }
+            local count = #steps
+
+            -- The step you're on: the first one not finished (the last one if all are).
+            local cur, allDone = count, true
+            for s = 1, count do
+                if not QuestDone(steps[s].id) then cur, allDone = s, false break end
+            end
+            local step = steps[cur]
+            local state
+            if allDone then
+                state = "done"
+            elseif QuestInLog(step.id) then
+                state = QuestReady(step.id) and "ready" or "active"
+            else
+                state = "none"
+            end
+            local color = (state == "active" and QUEST_YELLOW) or (state == "ready" and QUEST_GREEN)
+                or (state == "done" and Brand.DESC_COLOR) or Brand.BODY_COLOR
+
+            row.prefix:SetText((count > 1 and cur == 1 and state == "none") and "Start of quest" or "Quest")
+            row.btn.label:SetText("[" .. step.n .. "]")
+            row.btn.label:SetTextColor(color[1], color[2], color[3], 1)
+            row.btn.color = color
+            row.btn.questID = step.id
+            row.btn:SetWidth(row.btn.label:GetStringWidth() + 4)
+
+            local small
+            if count > 1 then
+                local last = steps[count].n
+                if cur == 1 and state == "none" then
+                    small = count .. " steps, ends with [" .. last .. "]"
+                elseif cur == count then
+                    small = "Step " .. cur .. " of " .. count .. ", the last quest"
+                else
+                    small = "Step " .. cur .. " of " .. count .. ", ends with [" .. last .. "]"
+                end
+            end
+
+            local detail = {}
+            if q.start and q.start ~= "" then detail[#detail + 1] = q.start end
+            if q.zone and q.zone ~= "" then detail[#detail + 1] = q.zone end
+            if q.note and q.note ~= "" then detail[#detail + 1] = q.note end
+
+            row.prefix:ClearAllPoints()
+            if prevDetail then
+                row.prefix:SetPoint("TOPLEFT", prevDetail, "BOTTOMLEFT", -14, -8)
+            else
+                row.prefix:SetPoint("TOPLEFT", f.headingText, "BOTTOMLEFT", 0, -6)
+            end
+            row.btn:ClearAllPoints()
+            row.btn:SetPoint("LEFT", row.prefix, "RIGHT", 4, 0)
+
+            local above = row.prefix
+            row.small:ClearAllPoints()
+            row.detail:ClearAllPoints()
+            if small then
+                row.small:SetText(small)
+                row.small:SetPoint("TOPLEFT", row.prefix, "BOTTOMLEFT", 14, -1)
+                row.small:Show()
+                above = row.small
+                row.detail:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -3)
+            else
+                row.small:Hide()
+                row.detail:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 14, -3)
+            end
+            row.detail:SetPoint("RIGHT", f, "RIGHT", -Brand.SAFE_MARGIN - 4, 0)
+            row.detail:SetText(table.concat(detail, "\n"))
+
+            row.prefix:Show(); row.btn:Show(); row.detail:Show()
+            prevDetail = row.detail
+        end
+    end
+    return prevDetail
 end
 
 function Detail:Show(entry)
@@ -185,7 +377,18 @@ function Detail:Show(entry)
     -- even those aren't guaranteed complete yet).
     local lines, seen = {}, {}
     local researchable, researched = false, false
-    local vendorSpots = {}
+    -- Where each kind of source stands, for the "Go to ..." links.
+    local spots = { vendor = {}, quest = {}, drop = {} }
+    local spotSeen = {}
+    local questRows, questSeen = {}, {}   -- quests shown as links (up to three)
+    local function AddSpot(kind, name, map, x, y, zone, note)
+        if not (name and map and x and y) then return end
+        local key = kind .. "|" .. name .. "|" .. map .. "|" .. x .. "|" .. y
+        if spotSeen[key] then return end
+        spotSeen[key] = true
+        local list = spots[kind]
+        list[#list + 1] = { name = name, map = map, x = x, y = y, zone = zone, note = note }
+    end
 
     local function Add(line)
         if line and line ~= "" and not seen[line] then
@@ -203,17 +406,27 @@ function Detail:Show(entry)
             researchable = true
             local q = itemID and addonTable.QuestSources and addonTable.QuestSources[itemID]
             if q and q.quest then
-                local line = "Rewarded by " .. Brand.HEX.BRIGHT .. "" .. q.quest .. "|r"
-                if q.start and q.start ~= "" then
-                    line = line .. "\n   " .. Brand.HEX.DESC .. "" .. q.start .. "|r"
+                AddSpot("quest", q.giver, q.map, q.x, q.y, q.zone, q.note)
+                if q.questID and #questRows < 3 then
+                    -- A quest with an ID shows as a link row (see PlaceQuestRows).
+                    if not questSeen[q.questID] then
+                        questSeen[q.questID] = true
+                        questRows[#questRows + 1] = q
+                    end
+                    researched = true
+                else
+                    local line = "Rewarded by " .. Brand.HEX.BRIGHT .. "" .. q.quest .. "|r"
+                    if q.start and q.start ~= "" then
+                        line = line .. "\n   " .. Brand.HEX.DESC .. "" .. q.start .. "|r"
+                    end
+                    if q.zone and q.zone ~= "" then
+                        line = line .. "\n   " .. Brand.HEX.DESC .. "" .. q.zone .. "|r"
+                    end
+                    if FOREVER and q.note and q.note ~= "" then
+                        line = line .. "\n   " .. Brand.HEX.DESC .. "" .. q.note .. "|r"
+                    end
+                    Add(line)
                 end
-                if q.zone and q.zone ~= "" then
-                    line = line .. "\n   " .. Brand.HEX.DESC .. "" .. q.zone .. "|r"
-                end
-                if FOREVER and q.note and q.note ~= "" then
-                    line = line .. "\n   " .. Brand.HEX.DESC .. "" .. q.note .. "|r"
-                end
-                Add(line)
             end
         end
 
@@ -225,9 +438,7 @@ function Detail:Show(entry)
                 if not list and v.vendor then list = { v } end
                 for k = 1, #(list or {}) do
                     local e = list[k]
-                    if e.map and e.x and e.y then
-                        vendorSpots[#vendorSpots + 1] = e
-                    end
+                    AddSpot("vendor", e.vendor, e.map, e.x, e.y, e.zone, e.note)
                     local line = "" .. Brand.HEX.BRIGHT .. "" .. (e.vendor or "?") .. "|r"
                     if e.zone and e.zone ~= "" then
                         line = line .. "  " .. Brand.HEX.DESC .. "-|r  " .. e.zone
@@ -275,6 +486,10 @@ function Detail:Show(entry)
         local ds = details[i].itemID and addonTable.DropSources
             and addonTable.DropSources[details[i].itemID]
         if ds and ds.text then
+            for k = 1, #(ds.spots or {}) do
+                local sp = ds.spots[k]
+                AddSpot("drop", sp.n, sp.m, sp.x, sp.y, nil, nil)
+            end
             local line = ds.text
             if ds.zones and #ds.zones > 0 then
                 line = line .. "\n   " .. Brand.HEX.DESC .. "" .. table.concat(ds.zones, ", ") .. "|r"
@@ -303,23 +518,56 @@ function Detail:Show(entry)
 
     f.hasResearchedSource = researched
 
-    -- The nav link sits under the source text when this look has a vendor with
-    -- a known position; everything below re-anchors to whichever is last.
-    f.vendorSpots = vendorSpots
-    f.blockedText:ClearAllPoints()
-    if #vendorSpots > 0 then
-        f.navLink:ClearAllPoints()
-        f.navLink:SetPoint("TOPLEFT", f.sourceText, "BOTTOMLEFT", 0, -8)
-        f.navLink:Show()
-        f.blockedText:SetPoint("TOPLEFT", f.navLink, "BOTTOMLEFT", 0, -10)
+    -- Quest rows sit first under the heading; the rest of the source lines go
+    -- below them.
+    local lastQuestDetail = PlaceQuestRows(f, questRows)
+    f.questRowsShown = #questRows > 0
+    f.sourceText:ClearAllPoints()
+    if lastQuestDetail then
+        f.sourceText:SetPoint("TOPLEFT", lastQuestDetail, "BOTTOMLEFT", -14, -6)
     else
-        f.navLink:Hide()
+        f.sourceText:SetPoint("TOPLEFT", f.headingText, "BOTTOMLEFT", 0, -6)
+    end
+    f.sourceText:SetPoint("RIGHT", f, "RIGHT", -Brand.SAFE_MARGIN - 4, 0)
+
+    -- The "Go to ..." links sit one under another beneath the source text, only
+    -- for the kinds this look has; Cancel route sits beside the last one, and
+    -- everything below re-anchors to the last link.
+    f.spots = spots
+    f.blockedText:ClearAllPoints()
+    local prev
+    for _, n in ipairs(NAV_KINDS) do
+        local link = f.navLinks[n.key]
+        link:ClearAllPoints()
+        if #spots[n.key] > 0 then
+            if prev then
+                link:SetPoint("TOPLEFT", prev, "BOTTOMLEFT", 0, -2)
+            else
+                link:SetPoint("TOPLEFT", f.sourceText, "BOTTOMLEFT", 0, -8)
+            end
+            link.label:SetText(n.label)
+            link:Remeasure()
+            link:Show()
+            prev = link
+        else
+            link:Hide()
+        end
+    end
+    f.cancelLink:ClearAllPoints()
+    if prev then
+        f.cancelLink:SetPoint("LEFT", prev, "RIGHT", 14, 0)
+        f.cancelLink:Show()
+        f.blockedText:SetPoint("TOPLEFT", prev, "BOTTOMLEFT", 0, -10)
+    else
+        f.cancelLink:Hide()
         f.blockedText:SetPoint("TOPLEFT", f.sourceText, "BOTTOMLEFT", 0, -10)
     end
     f.blockedText:SetPoint("RIGHT", f, "RIGHT", -Brand.SAFE_MARGIN - 4, 0)
 
     if #lines > 0 then
         f.sourceText:SetText(table.concat(lines, "\n"))
+    elseif #questRows > 0 then
+        f.sourceText:SetText("")
     elseif entry.sourceType == 3 then
         f.sourceText:SetText("Sold by a vendor - check the Wowhead link below for exactly who and where.")
     elseif entry.sourceType == 0 then
@@ -424,10 +672,11 @@ local function PlayerWorldPoint()
     return continent, wx, wy
 end
 
--- Picks the vendor and starts guidance; returns a short plain-words result for
--- the link to show (or nil when there's nothing to do).
-local function GoToNearestVendor(f)
-    local spots = f and f.vendorSpots
+-- Picks the nearest spot of one kind (vendor, quest giver or creature) and
+-- starts guidance; returns a short plain-words result for the link to show (or
+-- nil when there's nothing to do). `link` is the link that was clicked.
+local function GoToNearest(f, kind, link)
+    local spots = f and f.spots and f.spots[kind]
     if not spots or #spots == 0 then return nil end
 
     local mine = UnitFactionGroup and UnitFactionGroup("player")
@@ -438,8 +687,9 @@ local function GoToNearestVendor(f)
     for i = 1, #spots do
         local e = spots[i]
         local note = e.note or ""
-        local wrongSide = (mine == "Alliance" and note:find("Horde only", 1, true))
-            or (mine == "Horde" and note:find("Alliance only", 1, true))
+        -- Vendors say "Alliance only"/"Horde only", quests "Alliance quest"/"Horde quest".
+        local wrongSide = (mine == "Alliance" and (note:find("Horde only", 1, true) or note:find("Horde quest", 1, true)))
+            or (mine == "Horde" and (note:find("Alliance only", 1, true) or note:find("Alliance quest", 1, true)))
         if not wrongSide then
             fallback = fallback or e
             if pc and C_Map.GetWorldPosFromMapPos and CreateVector2D then
@@ -454,20 +704,21 @@ local function GoToNearestVendor(f)
             end
         end
     end
-    -- Nobody on this continent (or no position): the first vendor for the
+    -- Nobody on this continent (or no position): the first one for the
     -- player's side, so there's always somewhere to head.
     best = best or fallback
     if not best then
-        return "No vendor for your faction"
+        return "None for your faction"
     end
 
     -- Ways to guide the player, in order:
     --  1. Shortest Path Forever, when installed and it accepts the destination -
     --     it plans a real walking route (round mountains, through gates, with
     --     flights and boats) and draws it itself, the same as Xal's Xpedited
-    --     Routes uses it. Its guide is then the only one.
-    --  2. Otherwise our own arrow and map pins (the default).
-    local label = best.vendor .. (best.zone and (" - " .. best.zone) or "")
+    --     Routes uses it.
+    --  2. Our own arrow and map pins, always - the default when Shortest Path
+    --     Forever isn't there, and a backup pointer when it is.
+    local label = best.name .. (best.zone and (" - " .. best.zone) or "")
     local spf = _G.ShortestPathForever
     local whyNot -- plain-words reason Shortest Path Forever didn't take it
     if type(spf) ~= "table" then
@@ -481,9 +732,39 @@ local function GoToNearestVendor(f)
     else
         local ok, started = pcall(spf.API.Navigate, "XalsWarchest", best.map, best.x / 100, best.y / 100, label)
         if ok and started == true then
-            -- Its guide is the only one: take ours down if an earlier click left it up.
-            addonTable.Waypoint:Clear()
-            return "Route started to " .. best.vendor -- its route and arrow are showing
+            -- Shortest Path Forever draws the walking route. Our arrow stays up
+            -- too: its own guide can be swapped for another addon's (a quest, say)
+            -- or hidden, and then there'd be nothing pointing at the vendor.
+            addonTable.Waypoint:Set(best.map, best.x / 100, best.y / 100, label)
+
+            -- A moment later, ask it whether it is really guiding our route.
+            -- Polestar steps aside for a Shortest Path Forever journey that's
+            -- guided, so if the route was dropped or its guide is off, nothing
+            -- of theirs shows. Turn the guide on if it was left off; otherwise
+            -- the link says why it was dropped.
+            C_Timer.After(1.5, function()
+                local api = spf.API
+                local okStop, stop = pcall(api.CurrentStop, "XalsWarchest")
+                local okActive, active = pcall(api.Active)
+                local text
+                if okStop and stop then
+                    if okActive and active then
+                        text = "Shortest Path Forever is guiding you"
+                    else
+                        if type(api.Resume) == "function" then pcall(api.Resume, "XalsWarchest") end
+                        text = "Shortest Path Forever had its guide off - turned it on"
+                    end
+                else
+                    local okWhy, why = pcall(api.Ended, "XalsWarchest")
+                    text = "Shortest Path Forever dropped the route"
+                        .. ((okWhy and type(why) == "string") and (" (" .. why .. ")") or "")
+                end
+                if link and link.label then
+                    link.label:SetText(text)
+                    link:Remeasure()
+                end
+            end)
+            return "Route started to " .. best.name
         end
         whyNot = ok and "Shortest Path Forever refused the spot" or ("Shortest Path Forever errored: " .. tostring(started))
     end
@@ -498,28 +779,45 @@ local function GoToNearestVendor(f)
         pcall(spf.API.Cancel, "XalsWarchest")
     end
     addonTable.Waypoint:Set(best.map, best.x / 100, best.y / 100, label)
-    return "Arrow pointing to " .. best.vendor .. " (" .. whyNot .. ")"
+    return "Arrow pointing to " .. best.name .. " (" .. whyNot .. ")"
 end
 
--- The link's click. Says what happened in the link's own text for a few
--- seconds (so a click is never silent), and hands any error to the game's
+-- A "Go to ..." link's click. Says what happened in the link's own text for a
+-- few seconds (so a click is never silent), and hands any error to the game's
 -- error handler instead of swallowing it.
-function Detail:GoToNearestVendor()
+function Detail:GoToNearest(kind)
     local f = frame
-    if not (f and f.navLink) then return end
-    local ok, result = pcall(GoToNearestVendor, f)
+    local link = f and f.navLinks and f.navLinks[kind]
+    if not link then return end
+    local ok, result = pcall(GoToNearest, f, kind, link)
     if not ok then
         geterrorhandler()(result)
         result = "Couldn't set a waypoint"
     end
     if not result then return end
 
-    local link = f.navLink
     link.label:SetText(result)
     link:Remeasure()
     C_Timer.After(5, function()
         if link.label then
-            link.label:SetText("Go to nearest vendor")
+            link.label:SetText(link.baseLabel)
+            link:Remeasure()
+        end
+    end)
+end
+
+-- The "Cancel route" link. Says what happened in its own text for a few seconds.
+function Detail:CancelRoute()
+    local f = frame
+    if not (f and f.cancelLink) then return end
+    local had = addonTable.Waypoint:CancelAll()
+
+    local link = f.cancelLink
+    link.label:SetText(had and "Route cancelled" or "No route running")
+    link:Remeasure()
+    C_Timer.After(3, function()
+        if link.label then
+            link.label:SetText("Cancel route")
             link:Remeasure()
         end
     end)
@@ -529,6 +827,24 @@ function Detail:Refresh()
     if frame and frame:IsShown() and frame.entry then
         self:Show(frame.entry)
     end
+end
+
+-- Keeps the quest colors honest while the window is open: when you accept,
+-- finish or hand in a quest, redraw it (once, a moment after the burst of events).
+do
+    local events = CreateFrame("Frame")
+    for _, name in ipairs({ "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN" }) do
+        pcall(events.RegisterEvent, events, name)
+    end
+    local pending = false
+    events:SetScript("OnEvent", function()
+        if pending or not (frame and frame:IsShown() and frame.questRowsShown) then return end
+        pending = true
+        C_Timer.After(0.5, function()
+            pending = false
+            if frame and frame:IsShown() and frame.questRowsShown then Detail:Refresh() end
+        end)
+    end)
 end
 
 function Detail:IsShown()
