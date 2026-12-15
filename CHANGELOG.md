@@ -1,5 +1,17 @@
 # Xal's Warchest - Changelog
 
+## 1.2.0 - 2026-12-15
+
+---
+
+I've been testing Warchest in game on WoW Forever, and what bugged me was that it told you where a weapon came from and then left you to work out the rest. So this update is about getting you there. The go-to button you had for vendors now also works for the person who starts a quest and for the creatures that drop a weapon, and if you change your mind halfway there's a Cancel route. Weapons from quests now show the quest as a link that turns yellow when it's in your log and green when it's ready to hand in, so you can see where you stand without opening your quest log. Thanks for being part of the Xal family.
+
+### 🆕 New
+- Go to quest giver and Go to nearest creature (WoW Forever), next to Go to nearest vendor. Each points you at the closest one for your faction, with an arrow, a minimap pin and a line. Install Shortest Path Forever (optional) and it also draws a real walking route there.
+- Quest-reward weapons show the quest as a link in brackets. It's yellow when the quest is in your quest log and green when it's ready to turn in, and hovering it shows the quest. A quest chain shows only the quest you're on, with a small line saying how many steps there are and where it ends.
+- Cancel route, a link next to the go-to links, and `/xwc cancel`, end the trip without going there. Right-clicking the arrow does it too.
+- More vendors for Forever weapons, from refreshed game data.
+
 ## 1.1.0 - 2026-11-16
 
 ---
