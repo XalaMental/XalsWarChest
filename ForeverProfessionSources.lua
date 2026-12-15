@@ -387,7 +387,7 @@ addonTable.ProfessionSources = {
         name = "Blazing Rapier",
         profession = "Blacksmithing",
         recipe = "Blazing Rapier",
-        recipeSource = "Taught by Blacksmithing trainers (skill 255)",
+        recipeSource = "Rewarded by the quest Corruption (skill 255)",
     },
     [12779] = {
         name = "Rune Edge",
