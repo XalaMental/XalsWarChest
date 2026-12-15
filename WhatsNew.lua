@@ -19,15 +19,11 @@ local Brand = addonTable.BrandStyle
 
 -- ── Update this block every release to match CHANGELOG.md ──────
 W.WHATS_NEW = {
-    date = "November 2026",
+    date = "December 2026",
     intro = "",
     sections = {
         { heading = "New", items = {
-            "A small chest now marks weapons you're missing on loot, group-loot rolls, vendor items and quest rewards, and weapon tooltips say whether you have the look. Both can be turned off on the new Items page in settings.",
-            "Favorites: right-click any weapon to pin it. Favorites float to the top with a star.",
-            "Six color skins, on the new Skin page in settings. Every window changes right away.",
-            "Open-world drops: rares and creatures that drop weapons out in the world now show up too.",
-            "Warchest now also runs on WoW Forever.",
+            "Quest-reward weapons now show the quest as a link in brackets. It's yellow when the quest is in your quest log and green when it's ready to turn in. Hover it to see the quest.",
         } },
     },
 }
@@ -35,14 +31,13 @@ W.WHATS_NEW = {
 -- WoW Forever has its own release notes - the Retail ones above talk about
 -- the Keep and Retail patch builds that don't apply there.
 W.WHATS_NEW_FOREVER = {
-    date = "November 2026",
-    intro = "Warchest is now on WoW Forever: every vanilla weapon you're missing, and where each one comes from.",
+    date = "December 2026",
+    intro = "Warchest now gets you to where a weapon comes from, not just tells you about it.",
     sections = {
         { heading = "New", items = {
-            "A tracker of every weapon appearance you don't own yet, with where it comes from: boss drops in every dungeon and raid, quest rewards and who starts them, vendors, crafted weapons and open-world drops.",
-            "Zone, All, Raids and Dungeons tabs, a count badge on the zone icon, and a My Collection window.",
-            "On a vendor weapon, Go to nearest vendor points you at the closest vendor for your faction. Install Shortest Path Forever and it draws a real walking route there.",
-            "A small chest marks weapons you're missing on loot, rolls, vendors and quest rewards, and tooltips say whether you have the look. Favorites, six color skins and a new settings window too.",
+            "Go to quest giver and Go to nearest creature, next to Go to nearest vendor. Each points you at the closest one for your faction with an arrow, a minimap pin and a line. Install Shortest Path Forever and it also draws a real walking route there.",
+            "Quest-reward weapons show the quest as a link in brackets: yellow when it's in your quest log, green when it's ready to turn in. A quest chain shows only the quest you're on, with a small line saying how many steps there are and where it ends.",
+            "Cancel route, next to those links (or /xwc cancel), ends the trip without going there. Right-clicking the arrow does it too.",
         } },
         { heading = "Good to know", items = {
             "A weapon with no recorded source just shows the game's own label for how it's obtained.",
